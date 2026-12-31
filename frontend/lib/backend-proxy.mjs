@@ -95,6 +95,29 @@ async function allowSharedRequest(key, limit, env, fetchImpl) {
   }
 }
 
+async function allowHostedDemoRequest(key, env, fetchImpl) {
+  const token = env.SAATHI_API_AUTH_TOKEN || "";
+  if (token.length < 32) return { error: "api_operator_auth_not_configured" };
+  try {
+    const backend = new URL(env.BACKEND_API_URL || "");
+    if (backend.protocol !== "https:" || backend.username || backend.password || backend.pathname !== "/" || backend.search || backend.hash) return { error: "backend_api_url_not_configured" };
+    const digest = createHmac("sha256", token).update(key).digest("hex");
+    const response = await fetchImpl(new URL("/internal/hosted-demo-rate-limit", backend), {
+      method: "POST",
+      headers: { "X-Saathi-API-Key": token, "X-Saathi-Rate-Key": digest, Accept: "application/json" },
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return { error: "hosted_demo_rate_limit_unavailable" };
+    const payload = await response.json();
+    if (typeof payload?.allowed !== "boolean") return { error: "hosted_demo_rate_limit_invalid_response" };
+    return { allowed: payload.allowed };
+  } catch {
+    return { error: "hosted_demo_rate_limit_unavailable" };
+  }
+}
+
 async function readBoundedBody(request, maxBytes, timeoutMs) {
   const declared = Number(request.headers.get("content-length") || 0);
   if (declared > maxBytes) throw Object.assign(new Error("request_body_too_large"), { status: 413 });
@@ -145,7 +168,11 @@ export async function proxyRequest(request, segments = [], options = {}) {
     env.SAATHI_LOCAL_RATE_LIMITER_ENABLED === "true";
   if (env.NODE_ENV === "production" && !explicitLocalDevelopment) {
     if (clientIp(request, env) === "unknown") return errorResponse(503, "trusted_client_ip_not_configured");
-    const shared = await allowSharedRequest(rateKey, REQUEST_LIMIT, env, options.rateLimitFetchImpl ?? fetch);
+    const hostedDemo = env.SAATHI_RATE_LIMIT_MODE === "render-demo";
+    if (hostedDemo && (env.APP_ENV?.trim().toLowerCase() !== "production" || householdRoute)) return errorResponse(503, "hosted_demo_rate_limit_scope_restricted");
+    const shared = hostedDemo
+      ? await allowHostedDemoRequest(rateKey, env, options.rateLimitFetchImpl ?? fetch)
+      : await allowSharedRequest(rateKey, REQUEST_LIMIT, env, options.rateLimitFetchImpl ?? fetch);
     if (shared.error) return errorResponse(503, shared.error);
     if (!shared.allowed) return errorResponse(429, "rate_limit_exceeded");
   } else if (isRateLimited(request)) {
@@ -183,7 +210,13 @@ export async function proxyRequest(request, segments = [], options = {}) {
       if (policy.kind === "json") {
         if (typeof parsed.message !== "string" || !parsed.message.trim() || parsed.message.length > 8000) return errorResponse(422, "valid_message_required");
         if (parsed.language !== undefined && (typeof parsed.language !== "string" || parsed.language.length > 20)) return errorResponse(422, "invalid_language");
-        body = Buffer.from(JSON.stringify({ message: parsed.message, ...(parsed.language ? { language: parsed.language } : {}) }));
+        let location;
+        if (parsed.location !== undefined && parsed.location !== null) {
+          const loc = parsed.location;
+          if (typeof loc !== "object" || Array.isArray(loc) || !Number.isFinite(loc.latitude) || !Number.isFinite(loc.longitude) || Math.abs(loc.latitude) > 90 || Math.abs(loc.longitude) > 180 || (loc.label !== undefined && (typeof loc.label !== "string" || loc.label.length > 120))) return errorResponse(422, "invalid_location_context");
+          location = { latitude: loc.latitude, longitude: loc.longitude, ...(loc.label ? { label: loc.label } : {}) };
+        }
+        body = Buffer.from(JSON.stringify({ message: parsed.message, ...(parsed.language ? { language: parsed.language } : {}), ...(location ? { location } : {}) }));
       } else if (policy.kind === "consent") {
         if (!["memory", "outbound_calls"].includes(parsed.purpose) || typeof parsed.granted !== "boolean") return errorResponse(422, "valid_consent_purpose_and_boolean_required");
         body = Buffer.from(JSON.stringify({ purpose: parsed.purpose, granted: parsed.granted }));

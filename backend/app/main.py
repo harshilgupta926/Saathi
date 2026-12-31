@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from hmac import compare_digest
 from ipaddress import ip_address
+from re import fullmatch
 import os
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from .schemas import AgentRequest, CallRequest, ConsentUpdateRequest, ConversationRequest, ConversationResponse, HouseholdMemoryDeleteRequest, HouseholdMemoryWriteRequest, HouseholdNotificationReadRequest, HouseholdTaskCreateRequest, HouseholdTaskStatusRequest, LocationContext, VoiceTurnResponse
 from .orchestrator import AgentContext, Orchestrator
-from .rate_limit import InMemoryRateLimiter
+from .rate_limit import HostedDemoRateLimiter, InMemoryRateLimiter
 from .telephony import HmacWebhookVerifier
 from .observability import emit_event, get_correlation_id, metrics_snapshot, record_request, set_correlation_id
 from .telephony_voice import SarvamTelephonySpeechProvider
@@ -45,6 +46,7 @@ app.add_middleware(
     expose_headers=["X-Correlation-ID"],
 )
 limiter = InMemoryRateLimiter()
+hosted_demo_limiter = HostedDemoRateLimiter()
 orchestrator = Orchestrator()
 webhook_events = InMemoryWebhookEventStore()
 voice_gateway = VoiceGateway(settings, orchestrator)
@@ -78,6 +80,24 @@ async def correlation_middleware(request: Request, call_next):
     if request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
+
+
+@app.post("/internal/hosted-demo-rate-limit", include_in_schema=False)
+async def hosted_demo_rate_limit(
+    x_saathi_api_key: str | None = Header(default=None),
+    x_saathi_rate_key: str | None = Header(default=None),
+) -> dict[str, bool]:
+    """A central, bounded counter for an explicitly configured single-process demo."""
+    if settings.app_env.lower() != "production" or not settings.demo_mode:
+        raise HTTPException(status_code=503, detail="hosted_demo_rate_limit_disabled")
+    token = settings.api_auth_token or ""
+    if len(token) < 32:
+        raise HTTPException(status_code=503, detail="api_authentication_not_configured")
+    if not x_saathi_api_key or not compare_digest(x_saathi_api_key.encode(), token.encode()):
+        raise HTTPException(status_code=401, detail="api_authentication_required")
+    if not x_saathi_rate_key or not fullmatch(r"[0-9a-f]{64}", x_saathi_rate_key):
+        raise HTTPException(status_code=400, detail="invalid_rate_limit_key")
+    return {"allowed": hosted_demo_limiter.allow(x_saathi_rate_key)}
 
 
 @app.get("/health")
@@ -205,7 +225,7 @@ def readiness() -> dict[str, object]:
         reasoning = bool(getattr(settings, "openai_api_key", None))
     else:
         reasoning = False
-    mandi = bool(settings.mandi_api_key and settings.mandi_resource_id)
+    mandi = bool(settings.mandi_api_key and settings.mandi_resource_id and (not settings.demo_mode or getattr(settings, "live_mandi_in_demo", False)))
     household_features_enabled = os.getenv("SAATHI_HOUSEHOLD_FEATURES_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
     reminders_configured = bool(getattr(settings, "saathi_reminders_enabled", False) and household_features_enabled and getattr(settings, "supabase_url", None) and getattr(settings, "supabase_secret_key", None))
     speech_provider = str(getattr(settings, "speech_provider", "local")).casefold()
@@ -248,6 +268,7 @@ def readiness() -> dict[str, object]:
             "offline_stt": offline_stt,
             "offline_tts": offline_tts,
             "weather": True,
+            "weather_live": bool(not settings.demo_mode or getattr(settings, "live_weather_in_demo", False)),
             "documents": bool(settings.sarvam_api_key),
             "local_ocr": bool(settings.local_ocr_enabled and _local_ocr_available(settings.local_ocr_binary)),
             "reminders_configured": reminders_configured,

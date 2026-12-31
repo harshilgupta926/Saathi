@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     api_auth_token: str | None = None
     telephony_stream_token: str | None = None
     demo_mode: bool = True
+    live_weather_in_demo: bool = False
+    live_mandi_in_demo: bool = False
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

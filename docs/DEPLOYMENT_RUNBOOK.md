@@ -29,13 +29,17 @@ Never put server credentials in `NEXT_PUBLIC_*`, source files, client bundles, o
 
 ## Enable only the capabilities you will demonstrate
 
-- Weather: no API key; verify live Open-Meteo output and source/retrieval time.
-- Mandi prices: `MANDI_API_KEY` and the verified `MANDI_RESOURCE_ID`; test commodity, location, market date, unit, and source.
+- Weather: no API key for non-commercial use; set Render `LIVE_WEATHER_IN_DEMO=true` to use Open-Meteo with deterministic demo routing, then select a location and verify source/retrieval time.
+- Mandi prices: `MANDI_API_KEY` and the verified `MANDI_RESOURCE_ID`; set `LIVE_MANDI_IN_DEMO=true` if explicitly opting into the live adapter in demo mode; test commodity, location, market date, unit, and source.
 - Browser voice: `SARVAM_API_KEY`; test real microphone audio through transcription, tool routing, grounded answer, and Hindi audio playback.
 - LLM reasoning: `GEMINI_API_KEY` only if the chosen orchestration path needs it. Deterministic routing should remain available.
 - Phone AI: Exotel credentials, public WSS stream URL, public HTTPS callback URL, webhook secret, call token, and successful provider-specific callback-authentication tests. Keep `TELEPHONY_CALLBACK_SIGNATURE_VERIFIED=false` until the actual provider/gateway signature contract is proven. Do not guess that Exotel sends the custom Saathi HMAC header.
 - Shared production rate limiting: provision Upstash Redis and set both `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` on Vercel; configure the trusted client-IP header according to the host's documented proxy behavior.
 - Persistence: only set Supabase values after the correct project is active and Auth/JWT, migrations, RLS, and cross-household isolation are verified.
+
+### No-extra-service hosted demo rate limit
+
+For a small non-commercial demo on one Render process, run Uvicorn with one worker, keep Render `APP_ENV=production` and `DEMO_MODE=true`, and set Vercel `APP_ENV=production`, `SAATHI_RATE_LIMIT_MODE=render-demo`, and `SAATHI_TRUSTED_CLIENT_IP_HEADER=x-forwarded-for` (Vercel documents that it overwrites this header). Retain the server-only matching API tokens and HTTPS backend URL. The authenticated Render counter is limited to 30 requests per pseudonymous route/IP key and 300 total requests per rolling minute; it rejects requests if unavailable. Counters reset on restart and are not shared across multiple workers or instances. Household routes are disabled in this mode. Do not use it for production traffic or enable local-development flags on Vercel. Remove `SAATHI_RATE_LIMIT_MODE` and configure shared Redis before scaling.
 
 Keep `DEMO_MODE=true` until the relevant live path passes. Do not enable phone calls or persistence just to make readiness appear green.
 
