@@ -15,15 +15,15 @@ This is the short list of tasks that require the project owner or access to exte
 
 | Feature | Manual values | Required owner action |
 |---|---|---|
-| Weather | No key | Test a live location-specific request and verify source, units, and observation/forecast time. |
-| Government mandi prices | `MANDI_API_KEY`, verified `MANDI_RESOURCE_ID` | Obtain/confirm the data.gov.in key and validate commodity, market, district, price unit, and observation date. |
+| Weather | No key for non-commercial demos | Set Render `LIVE_WEATHER_IN_DEMO=true` to opt in; select an example location and verify Open-Meteo source, units, and forecast time. |
+| Government mandi prices | `MANDI_API_KEY`, verified `MANDI_RESOURCE_ID` | Obtain/confirm the data.gov.in key and set `LIVE_MANDI_IN_DEMO=true` only when opting into live mandi in demo mode; validate commodity, market, district, price unit, and observation date. |
 | Offline Hindi browser voice | No hosted API key; `VOSK_MODEL_PATH` plus local `ffmpeg`/`espeak-ng` binaries | Download the official Apache-2.0 Vosk small Hindi model, mount it at the configured path, and test real microphone audio through transcription, answer generation, and Hindi playback. Hindi/Hinglish/Haryanvi benchmark evidence is still required. |
 | Local document OCR | No hosted API key; Tesseract installed in Docker image | Test representative Hindi/English cards/forms, record extraction accuracy, review confidence thresholds, and keep PDF support marked unavailable until implemented. |
 | Optional hosted Hindi voice | `SARVAM_API_KEY` | Only if explicitly choosing `SPEECH_PROVIDER=sarvam`; keep it server-side and test a real microphone round trip. Never rely on silent fallback. |
 | Local LLM reasoning | No hosted API key; `docker-compose.local-ai.yml` | Run the full local Compose override, allow the Qwen2.5 7B model download (several GB), and measure real tool selection/latency on suitable hardware. |
 | Optional hosted LLM | `GEMINI_API_KEY` (optional) | Only if explicitly choosing the Gemini path. Keep the key server-side and do not make deterministic routing depend on it. |
 | Alternative speech | `BHASHINI_USER_ID`, `BHASHINI_API_KEY`, STT/TTS endpoints (optional) | Configure only if choosing Bhashini instead of Sarvam. |
-| Shared frontend rate limit | Vercel `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and documented trusted-IP-header setting | Create an Upstash Redis database and configure it in Vercel before production traffic. |
+| Shared frontend rate limit | Vercel `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and documented trusted-IP-header setting | For production traffic use Upstash. For a small single-process Render demo only, set `APP_ENV=production` and `SAATHI_RATE_LIMIT_MODE=render-demo` in Vercel and retain the trusted header and matching auth tokens. Household routes are disabled in this mode. |
 | Persistent household data | `SUPABASE_URL`, publishable key, server-side secret key | First confirm the intended project is active and its migrations, Auth/JWT verification, RLS, and cross-household tests pass. Keep persistence off until then. |
 | Phone calls | Exotel API key/token, account SID, virtual number, public WSS stream URL, HTTPS callback URL, webhook secret, call token, stream token | Create/configure Exotel and run a sandbox call. Prove the callback signature/authentication contract before setting `TELEPHONY_CALLBACK_SIGNATURE_VERIFIED=true`. |
 

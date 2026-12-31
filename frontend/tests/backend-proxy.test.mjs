@@ -15,7 +15,7 @@ function setup() { _resetRateLimitForTests(); process.env.NODE_ENV = "production
 function req(path, init = {}, ip = "192.0.2.10") { return new Request("https://web.example.test/backend/" + path, { ...init, headers: { "x-real-ip": ip, ...(init.headers || {}) } }); }
 test.afterEach(() => {
   globalThis.fetch = originalFetch;
-  for (const key of ["NODE_ENV", "BACKEND_API_URL", "SAATHI_API_AUTH_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "SAATHI_TRUSTED_CLIENT_IP_HEADER", "SAATHI_HOUSEHOLD_FEATURES_ENABLED"]) { if (originalEnv[key] === undefined) delete process.env[key]; else process.env[key] = originalEnv[key]; }
+  for (const key of ["NODE_ENV", "BACKEND_API_URL", "SAATHI_API_AUTH_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "SAATHI_TRUSTED_CLIENT_IP_HEADER", "SAATHI_HOUSEHOLD_FEATURES_ENABLED", "SAATHI_RATE_LIMIT_MODE", "APP_ENV"]) { if (originalEnv[key] === undefined) delete process.env[key]; else process.env[key] = originalEnv[key]; }
   _resetRateLimitForTests();
 });
 test("rejects unlisted routes without contacting upstream", async () => { setup(); let called = false; globalThis.fetch = async () => { called = true; }; const r = await proxyRequest(req("api/v1/telephony/call", { method: "POST" }), ["api","v1","telephony","call"]); assert.equal(r.status, 404); assert.equal(called, false); });
@@ -359,3 +359,54 @@ test("local limiter flag cannot bypass shared rate limiting in production app en
   assert.equal(upstreamCalled, false);
 });
 
+
+function setupHostedDemo() {
+  setup();
+  process.env.APP_ENV = "production";
+  process.env.SAATHI_RATE_LIMIT_MODE = "render-demo";
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
+}
+
+test("hosted demo uses authenticated server counter and a pseudonymous key", async () => {
+  setupHostedDemo();
+  let checked = false;
+  const headers = {"content-type": "application/json", "X-Saathi-Rate-Key": "spoofed"};
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(checked, true);
+    assert.equal(new Headers(init.headers).get("X-Saathi-Rate-Key"), null);
+    assert.deepEqual(JSON.parse(init.body.toString()), {message: "weather", location: {latitude: 28.6, longitude: 77.2, label: "Selected example"}});
+    return Response.json({reply: "ok"});
+  };
+  const r = await proxyRequest(req("api/v1/agent", {method: "POST", headers, body: JSON.stringify({message: "weather", location: {latitude: 28.6, longitude: 77.2, label: "Selected example"}})}), ["api", "v1", "agent"], {
+    rateLimitFetchImpl: async (url, init) => {
+      assert.equal(String(url), "https://api.example.test/internal/hosted-demo-rate-limit");
+      const h = new Headers(init.headers);
+      assert.equal(h.get("X-Saathi-API-Key"), "x".repeat(40));
+      assert.match(h.get("X-Saathi-Rate-Key"), /^[a-f0-9]{64}$/);
+      assert.equal(init.redirect, "error");
+      checked = true;
+      return Response.json({allowed: true});
+    },
+  });
+  assert.equal(r.status, 200);
+});
+
+test("hosted demo fails closed if server refuses, is missing, or exceeds the limit", async () => {
+  setupHostedDemo();
+  globalThis.fetch = async () => { throw Error("must not forward"); };
+  for (const [payload, status] of [[Response.json({allowed: false}), 429], [Response.json({allowed: "true"}), 503], [new Response(null, {status: 404}), 503]]) {
+    const response = await proxyRequest(req("health/live"), ["health", "live"], {rateLimitFetchImpl: async () => payload});
+    assert.equal(response.status, status);
+  }
+});
+
+test("hosted demo mode does not allow household access or untrusted location data", async () => {
+  setupHostedDemo();
+  globalThis.fetch = async () => { throw Error("must not forward"); };
+  const options = {rateLimitFetchImpl: async () => Response.json({allowed: true})};
+  const household = await proxyRequest(req("api/v1/household/tasks"), ["api", "v1", "household", "tasks"], {...options, verifiedContext: {identityId: "a".repeat(36), householdId: "b".repeat(36)}});
+  assert.equal(household.status, 503);
+  const badLocation = await proxyRequest(req("api/v1/agent", {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({message:"weather", location:{latitude:999, longitude:0}})}), ["api", "v1", "agent"], options);
+  assert.equal(badLocation.status, 422);
+});

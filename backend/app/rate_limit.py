@@ -1,5 +1,6 @@
 from collections import deque
 from time import monotonic
+from threading import Lock
 
 
 class InMemoryRateLimiter:
@@ -34,3 +35,35 @@ class InMemoryRateLimiter:
             return False
         events.append(now)
         return True
+
+
+class HostedDemoRateLimiter:
+    """One Render process only; deny new keys at capacity, never evict live counters."""
+
+    def __init__(self, limit: int = 30, global_limit: int = 300, window_seconds: int = 60) -> None:
+        self.limit = limit
+        self.global_limit = global_limit
+        self.window_seconds = window_seconds
+        self._events: dict[str, deque[float]] = {}
+        self._global: deque[float] = deque()
+        self._lock = Lock()
+
+    def allow(self, key: str) -> bool:
+        with self._lock:
+            now = monotonic()
+            cutoff = now - self.window_seconds
+            while self._global and self._global[0] <= cutoff:
+                self._global.popleft()
+            if len(self._global) >= self.global_limit:
+                return False
+            for previous, events in list(self._events.items()):
+                while events and events[0] <= cutoff:
+                    events.popleft()
+                if not events:
+                    del self._events[previous]
+            events = self._events.setdefault(key, deque())
+            if len(events) >= self.limit:
+                return False
+            events.append(now)
+            self._global.append(now)
+            return True

@@ -2,13 +2,12 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, CloudRain, Database, Mic2, ShieldCheck, Wheat } from "lucide-react";
+import { ArrowRight, CheckCircle2, CloudRain, Database, Mic2, Wheat } from "lucide-react";
 
 const cards = [
   { label: "VOICE", title: "Ask naturally", text: "Hindi, Hinglish, or a mix. Saathi starts from what you actually say.", icon: Mic2, tone: "dark" },
   { label: "MANDI", title: "Verified market data", text: "Get a market observation with its source instead of an invented number.", icon: Wheat, tone: "light" },
   { label: "WEATHER", title: "Local conditions", text: "Pair a farming question with a weather check for the same place.", icon: CloudRain, tone: "gold" },
-  { label: "TRUST", title: "Evidence stays visible", text: "Every tool-backed answer carries provenance and retrieval context.", icon: ShieldCheck, tone: "light" },
 ];
 
 export default function SaathiHero() {
@@ -53,12 +52,12 @@ export default function SaathiHero() {
           {cards.map(({ label, title, text, icon: Icon, tone }, index) => (
             <article className={`bento-card bento-${tone} bento-${index + 1}`} key={label}>
               <div className="bento-top"><span>{label}</span><Icon size={17} /></div>
-              <div>
+              {index === 0 && <div className="bento-wave" aria-hidden="true"><span /><span /><span /><span /><span /></div>}
+              <div className="bento-copy">
                 <h2>{title}</h2>
                 <p>{text}</p>
               </div>
-              {index === 0 && <div className="bento-wave" aria-hidden="true"><span /><span /><span /><span /><span /></div>}
-              {index === 1 && <div className="data-preview"><Database size={14} /><span>AGMARKNET</span><b>source attached</b></div>}
+              {index === 1 && <div className="data-preview"><Database size={14} /><span>AGMARKNET</span><b>when available</b></div>}
               {index === 2 && <div className="weather-preview"><span>24h</span><strong>Weather check</strong><i /></div>}
             </article>
           ))}
