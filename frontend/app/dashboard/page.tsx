@@ -14,7 +14,7 @@ import {
 
 type Source = { name: string; url: string; retrieved_at?: string | null; freshness_note?: string | null; freshness_status?: string | null };
 type Evidence = { name: string; url: string; retrieved_at?: string | null; freshness_note?: string | null; freshness_status?: string | null };
-type ReadyCapabilities = { core_agent?: boolean; telephony?: boolean; telephony_realtime?: boolean; reasoning?: boolean; mandi?: boolean; speech?: boolean; weather?: boolean; documents?: boolean; local_ocr?: boolean; reminders_configured?: boolean };
+type ReadyCapabilities = { core_agent?: boolean; telephony?: boolean; telephony_realtime?: boolean; reasoning?: boolean; mandi?: boolean; speech?: boolean; weather?: boolean; weather_live?: boolean; documents?: boolean; local_ocr?: boolean; reminders_configured?: boolean };
 type ConsentSnapshot = { memory: { granted: boolean; recorded_at: string | null }; outbound_calls: { granted: boolean; recorded_at: string | null } };
 type HouseholdTask = { task_id: string; title: string; status: "pending" | "completed" | "cancelled" | "escalated"; missing_items: string[]; scheduled_callback: string | null; timezone_name?: string };
 type HouseholdNotification = { notification_id: string; task_id: string; title: string; body: string; created_at: string; read_at: string | null };
@@ -54,6 +54,11 @@ type Result = {
 
 function toLocalDateTimeInput(date: Date) { const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000); return local.toISOString().slice(0, 16); }
 
+const exampleLocations = {
+  sonipat: { latitude: 28.9931, longitude: 77.0151, label: "Sonipat district (selected demo location)" },
+  delhi: { latitude: 28.6139, longitude: 77.2090, label: "Delhi (selected demo location)" },
+} as const;
+
 const scenarios = [
   { id: "mandi", label: "Mandi bhav", text: "सोनीपत मंडी में गेहूं का आज क्या भाव है?", icon: Wheat },
   { id: "weather", label: "Weather", text: "अगले 24 घंटे में बारिश की संभावना कितनी है?", icon: CloudRain },
@@ -72,6 +77,8 @@ const flowSteps: [string, string, string, LucideIcon][] = [
 export default function Dashboard() {
   const [message, setMessage] = useState<string>(scenarios[0].text);
   const [scenario, setScenario] = useState("mandi");
+  const [selectedLocation, setSelectedLocation] = useState<keyof typeof exampleLocations | "">("");
+  const location = selectedLocation ? exampleLocations[selectedLocation] : undefined;
   const [result, setResult] = useState<Result | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -484,6 +491,11 @@ export default function Dashboard() {
           const form = new FormData();
           form.append("audio", blob, "caller.webm");
           form.append("language", "hi");
+          if (location) {
+            form.append("latitude", String(location.latitude));
+            form.append("longitude", String(location.longitude));
+            form.append("location_label", location.label);
+          }
           const response = await fetch("/backend/api/v1/voice/turn", { method: "POST", body: form });
           const body = await response.json();
           if (!response.ok) throw new Error(body.detail || `Voice request failed: ${response.status}`);
@@ -523,7 +535,7 @@ export default function Dashboard() {
       const response = await fetch("/backend/api/v1/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: requestMessage, language: "hi" }),
+        body: JSON.stringify({ message: requestMessage, language: "hi", ...(location ? { location } : {}) }),
         signal: controller.signal,
         cache: "no-store",
       });
@@ -600,7 +612,7 @@ export default function Dashboard() {
 
             <div className="caller-context">
               <div className={`caller-avatar ${voiceState !== "idle" ? "pulse" : ""}`}><Mic2 size={23} /></div>
-              <div><strong>Demo session</strong><span>Hindi · location not provided</span></div>
+              <div><strong>Demo session</strong><span>Hindi · {location?.label || "location not provided"}</span></div>
               <span className={`call-state ${voiceState !== "idle" ? "busy" : ""}`} role="status" aria-live="polite">{voiceState.toUpperCase()}</span>
             </div>
 
@@ -691,14 +703,14 @@ export default function Dashboard() {
         <section className="context-grid">
           <article className="context-card">
             <div className="context-title"><div><span className="panel-kicker">FIELD CONTEXT</span><h3>Where should Saathi look?</h3></div><MapPin size={18} /></div>
-            <div className="location-row"><div className="map-placeholder"><MapPin size={23} /><span>FIELD CONTEXT</span></div><div><strong>Location not set</strong><p>Location-specific answers require a verified location context. Saathi does not infer your location.</p><span className="source-status"><i /> Location source · not provided</span></div></div>
+            <div className="location-row"><div className="map-placeholder"><MapPin size={23} /><span>FIELD CONTEXT</span></div><div><label htmlFor="demo-location"><strong>Weather location</strong></label><p>Select an example location for forecasts. This is not GPS or your current location.</p><select id="demo-location" value={selectedLocation} onChange={(event) => { const value = event.target.value; setSelectedLocation(value === "sonipat" || value === "delhi" ? value : ""); }}><option value="">No location selected</option><option value="sonipat">Sonipat district</option><option value="delhi">Delhi</option></select><span className="source-status"><i /> Location source · {location ? "user-selected example" : "not provided"}</span></div></div>
           </article>
 
           <article className="context-card">
             <div className="context-title"><div><span className="panel-kicker">SOURCE HEALTH</span><h3>What can we trust?</h3></div><CheckCircle2 size={18} /></div>
             <div className="health-list">
-              <div><span><Wheat size={14} /> Mandi tool</span><b className={capabilities.mandi ? "live-badge" : "demo-badge"}>{demoMode ? "DEMO MODE" : capabilities.mandi ? "LIVE OGD" : "NOT CONFIGURED"}</b></div>
-              <div><span><CloudRain size={14} /> Weather tool</span><b className={demoMode ? "demo-badge" : "live-badge"}>{demoMode ? "DEMO MODE" : "Open-Meteo configured"}</b></div>
+              <div><span><Wheat size={14} /> Mandi tool</span><b className={capabilities.mandi ? "live-badge" : "demo-badge"}>{capabilities.mandi ? "OGD CONFIGURED" : demoMode ? "DEMO MODE" : "NOT CONFIGURED"}</b></div>
+              <div><span><CloudRain size={14} /> Weather tool</span><b className={capabilities.weather_live ? "live-badge" : "demo-badge"}>{capabilities.weather_live ? "Open-Meteo configured" : demoMode ? "DEMO MODE" : "NOT CONFIGURED"}</b></div>
               <div><span><ShieldCheck size={14} /> Scheme rules</span><b className="demo-badge">STATIC CATALOGUE</b></div>
             </div>
           </article>
