@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowRight, CheckCircle2, CloudRain, Database, Mic2, ShieldCheck, Wheat, type LucideIcon } from "lucide-react";
 import SaathiHero from "../components/SaathiHero";
 import "../components/SaathiHero.css";
+import "./product-home.css";
 
 type Capability = { icon: LucideIcon; title: string; text: string };
 type FlowStep = { number: string; title: string; text: string; icon: LucideIcon };
