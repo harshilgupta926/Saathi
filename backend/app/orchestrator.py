@@ -109,20 +109,18 @@ class ToolPolicy:
 class Orchestrator:
     def __init__(self) -> None:
         settings = get_settings()
-        if settings.demo_mode:
-            self.weather = DemoWeatherTool()
-            self.mandi = DemoMandiTool()
-        else:
-            self.weather = OpenMeteoWeatherTool()
-            self.mandi = (
-                DataGovMandiTool(
-                    api_key=settings.mandi_api_key,
-                    resource_id=settings.mandi_resource_id,
-                    api_base=settings.mandi_api_base,
-                )
-                if settings.mandi_api_key and settings.mandi_resource_id
-                else None
-            )
+        self.weather = (
+            DemoWeatherTool() if settings.demo_mode and not getattr(settings, "live_weather_in_demo", False)
+            else OpenMeteoWeatherTool()
+        )
+        self.mandi = (
+            DemoMandiTool() if settings.demo_mode and not getattr(settings, "live_mandi_in_demo", False)
+            else DataGovMandiTool(
+                api_key=settings.mandi_api_key,
+                resource_id=settings.mandi_resource_id,
+                api_base=settings.mandi_api_base,
+            ) if settings.mandi_api_key and settings.mandi_resource_id else None
+        )
         self.escalation = EscalationPolicy()
         self.scheme = PMKisanSchemeTool()
         if settings.demo_mode:
